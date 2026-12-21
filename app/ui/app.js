@@ -194,6 +194,30 @@ setInterval(() => {
   if (!document.hidden && !$("accueil").hidden && !$("fiche").open && une.length) hero((posHero + 1) % une.length);
 }, 10000);
 
+/* Flèches de défilement sur chaque ligne de l'accueil */
+for (const ligne of document.querySelectorAll("#accueil .rangee")) {
+  const fleche = (sens, nom, dessin) => {
+    const b = el("button", { className: "fleche " + nom, hidden: true, tabIndex: -1, onclick: () => ligne.scrollBy({
+      left: sens * ligne.clientWidth * .8,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) });
+    b.setAttribute("aria-label", sens > 0 ? "Voir la suite" : "Revenir en arrière");
+    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + dessin + '"/></svg>';
+    return b;
+  };
+  const gauche = fleche(-1, "gauche", "M15 4l-8 8 8 8"), droite = fleche(1, "droite", "M9 4l8 8-8 8");
+  const cadre = el("div", { className: "defile" });
+  ligne.replaceWith(cadre);
+  cadre.append(ligne, gauche, droite);
+  // Une flèche n'apparaît que s'il reste quelque chose à voir de son côté.
+  const maj = () => {
+    gauche.hidden = ligne.scrollLeft < 5;
+    droite.hidden = ligne.scrollLeft + ligne.clientWidth > ligne.scrollWidth - 5;
+  };
+  ligne.addEventListener("scroll", maj, { passive: true });
+  new ResizeObserver(maj).observe(ligne);
+  new MutationObserver(maj).observe(ligne, { childList: true });
+}
+
 /* ---------- Applications et favoris ---------- */
 function dessinerApplis() {
   $("favoris").replaceChildren(
@@ -353,7 +377,7 @@ document.addEventListener("keydown", e => {
   if (actif.tagName === "INPUT" && dir[0]) return; // déplacer le curseur dans le texte
   e.preventDefault();
   const zone = $("fiche").open ? $("fiche") : document;
-  const cibles = [...zone.querySelectorAll("button, input")].filter(x => x !== actif && x.offsetParent !== null);
+  const cibles = [...zone.querySelectorAll("button:not(.fleche), input")].filter(x => x !== actif && x.offsetParent !== null);
   if (actif === document.body) return cibles[0]?.focus();
   const a = actif.getBoundingClientRect();
   let mieux = null, score = Infinity;
