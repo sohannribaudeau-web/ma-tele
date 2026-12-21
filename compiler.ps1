@@ -15,21 +15,26 @@ $version = (Get-Content "$root\version.txt" -TotalCount 1).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "version.txt doit contenir une version comme 1.2.0" }
 $depot = $env:GITHUB_REPOSITORY
 if (-not $depot -and (Test-Path "$root\depot.txt")) { $depot = (Get-Content "$root\depot.txt" -TotalCount 1).Trim() }
-$api = ''; $prefixe = ''
+$api = ''; $prefixe = ''; $editeur = ''
 if ($depot) {
     if ($depot -notmatch '^[\w.-]+/[\w.-]+$') { throw "Depot GitHub invalide : $depot" }
     $api = "https://api.github.com/repos/$depot/releases/latest"
     $prefixe = "https://github.com/$depot/releases/download/"
+    $editeur = $depot.Split('/')[0]
 }
 if ($env:MATELE_TEST_SERVEUR) { $api = "$env:MATELE_TEST_SERVEUR/latest"; $prefixe = "$env:MATELE_TEST_SERVEUR/" }
 @"
 [assembly: System.Reflection.AssemblyVersion("$version.0")]
 [assembly: System.Reflection.AssemblyFileVersion("$version.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("$version")]
+[assembly: System.Reflection.AssemblyCompany("$editeur")]
+[assembly: System.Reflection.AssemblyCopyright("$(if ($depot) { "https://github.com/$depot" })")]
 namespace MaTele
 {
     static class Infos
     {
         public static readonly string Version = "$version";
+        public static readonly string Editeur = "$editeur";
         public static readonly string ApiUrl = "$api";
         public static readonly string DownloadPrefix = "$prefixe";
     }

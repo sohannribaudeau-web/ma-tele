@@ -14,7 +14,9 @@ let possede = lire("possede", Object.keys(comptes).filter(id => comptes[id] === 
 let filtre = lire("filtre", "favoris"); // "comptes" | "favoris" | "toutes"
 if (filtre === "miennes") filtre = "favoris"; // ancien nom
 
-const plateformes = () => PLATEFORMES.concat(perso);
+let ordre = lire("ordre", []);       // identifiants dans l'ordre choisi, vide = ordre d'origine
+const rang = id => { const i = ordre.indexOf(id); return i < 0 ? ordre.length : i; }; // nouvelles plateformes à la fin
+const plateformes = () => PLATEFORMES.concat(perso).sort((a, b) => rang(a.id) - rang(b.id));
 const trouver = id => plateformes().find(p => p.id === id);
 const parJw = {};
 for (const p of PLATEFORMES) for (const t of p.jw) parJw[t] = p;
@@ -62,6 +64,8 @@ hote.addEventListener("message", ({ data: m }) => {
     $("maj").hidden = false;
     $("version").textContent += " · version " + m.version + " prête, installée à la fermeture";
     toast("Mise à jour " + m.version + " prête : elle s'installera à la fermeture");
+  } else if (m.type === "notes") {
+    file = file.then(() => noterTout(m.notes)).catch(() => {});
   } else if (m.type === "connected") {
     comptes[m.id] = "connecte";
     ecrire("comptes", comptes);
@@ -72,9 +76,10 @@ hote.addEventListener("message", ({ data: m }) => {
 });
 
 /* ---------- Ouvrir une plateforme ---------- */
+const SANS_REPRISE = ["youtube", "twitch"]; // vidéos et directs, pas des séries
 function lancer(p, cible, connexion) {
   if ($("fiche").open) $("fiche").close();
-  hote.postMessage({ cmd: "open", id: p.id, name: p.name, url: p.url, target: cible || null, refuse: refus, block: pub, login: connexion ? (p.login || {}) : null });
+  hote.postMessage({ cmd: "open", id: p.id, name: p.name, url: p.url, target: cible || null, refuse: refus, block: pub, track: !!trouver(p.id) && !SANS_REPRISE.includes(p.id), login: connexion ? (p.login || {}) : null });
 }
 function ouvrir(p, cible) {
   if (comptes[p.id]) return lancer(p, cible, false);
@@ -92,7 +97,7 @@ function ouvrir(p, cible) {
 
 /* ---------- Films et séries ---------- */
 const REQUETE = `query T($filter:TitleFilter,$first:Int!,$offset:Int){popularTitles(country:FR,first:$first,offset:$offset,filter:$filter){edges{node{
- id objectType content(country:FR,language:"fr"){title originalReleaseYear originalReleaseDate runtime posterUrl shortDescription backdrops{backdropUrl}}
+ id objectType content(country:FR,language:"fr"){title originalTitle originalReleaseYear originalReleaseDate runtime posterUrl shortDescription backdrops{backdropUrl}}
  offers(country:FR,platform:WEB){monetizationType standardWebURL package{clearName technicalName}}}}}}`;
 
 async function chercherTitres(filter, first, offset = 0) {
@@ -112,7 +117,7 @@ async function chercherTitres(filter, first, offset = 0) {
       else autres.add(o.package.clearName.trim() + (inclus ? "" : " (location/achat)"));
     }
     const c = n.content;
-    return { id: n.id, titre: c.title, annee: c.originalReleaseYear, date: c.originalReleaseDate || "", duree: c.runtime, seances, type: n.objectType === "SHOW" ? "Série" : "Film",
+    return { id: n.id, titre: c.title, original: c.originalTitle || "", annee: c.originalReleaseYear, date: c.originalReleaseDate || "", duree: c.runtime, seances, type: n.objectType === "SHOW" ? "Série" : "Film",
       desc: c.shortDescription || "", affiche: c.posterUrl, fond: c.backdrops?.[0]?.backdropUrl, offres, autres: [...autres] };
   });
 }
@@ -183,7 +188,6 @@ async function chargerAccueil() {
   const s = ok(series), m = ok(films);
   une = [];
   for (let i = 0; i < 4; i++) une.push(...[s[i], m[i]].filter(Boolean));
-  $("une").replaceChildren(...une.map(carte));
   $("series").replaceChildren(...s.slice(4).map(carte));
   $("films").replaceChildren(...m.slice(4).map(carte));
   $("t-series").hidden = s.length < 5;
@@ -193,6 +197,137 @@ async function chargerAccueil() {
 setInterval(() => {
   if (!document.hidden && !$("accueil").hidden && !$("fiche").open && une.length) hero((posHero + 1) % une.length);
 }, 10000);
+
+/* ---------- Reprendre ---------- */
+let reprises = lire("reprises", []); // { cle, id, url, titre, fond, offre, serie, episode, pos, dur, fini, quand }
+let retires = lire("retires", []).map(x => Array.isArray(x) ? x : [x]); // séries retirées : une liste de repères pour chacune
+let file = Promise.resolve();        // les relevés sont traités un par un
+const simple = x => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+const colle = x => simple(x).replace(/ /g, ""); // « DAN DA DAN » = « Dandadan »
+/* Une série retirée est reconnue par sa clé, son titre ou l'adresse de l'épisode : son nom peut être corrigé plus tard. */
+const reperes = (p, cle, titre, url) => [cle, titre === "Vidéo en cours" ? cle : p.id + "|" + colle(titre),p.id + "@" + (/[?&](v|id)=/.test(url) ? url : url.split(/[?#]/)[0])];
+const estRetire = liste => retires.some(r => r.some(x => liste.includes(x)));
+
+/* Reconnaît la série ou le film parmi les textes relevés sur la page */
+async function reconnaitre(p, textes) {
+  const nets = textes.map(x => x.replace(/^(regarder|watch|lecture|lire|play|reprendre)\s+/i, "").replace(/\s+-?\s*(regardez )?(sur|on)\s+\S+$/i, "").trim())
+    .filter(x => x.length > 1 && x.length < 120 && simple(x) && simple(x) !== simple(p.name)
+      && !/^(s?\d+\W*(e\d+)?|\d+\s*(min|m|h|%).*|.*\b(vf|vostfr|doublage|sous-titres|restante?s?|nouveau|new|dub|sub)\b.*)$/i.test(x));
+  // « S5 E25 - Titre » est un nom d'épisode, pas de série : il ne sert qu'en dernier recours.
+  const EPISODE = /^(s(aison )?\d+\W*)?([ée]pisode|[ée]p|[ée])\.?\s*\d+\s*[-–—:]?\s*/i;
+  const propres = nets.filter(x => !EPISODE.test(x)), episodes = nets.filter(x => EPISODE.test(x)).map(x => x.replace(EPISODE, "")).filter(Boolean);
+  const debut = x => x.split(/\s[-–—|·]\s|\s?: |, |\s\(|\s(?=(?:saison|season|[ée]pisode|s\d+|é\d+)(?![a-z]))/i)[0].trim();
+  const essais = [...new Set(propres.flatMap(x => [x, debut(x)]))].filter(Boolean).slice(0, 12);
+  for (const q of essais) {
+    const r = await chercherTitres({ searchQuery: q, ...(p.court ? { packages: p.court } : {}) }, 5);
+    if (!r) return null; // hors ligne : on réessaiera
+    const s = colle(q);
+    const t = r.filter(t => (!p.court || t.offres.has(p.id)) && (s === colle(t.titre) || s === colle(t.original)))[0];
+    if (t) return { cle: p.id + ":" + t.id, titre: t.titre, fond: t.fond, offre: t.offres.get(p.id), serie: t.type === "Série" };
+  }
+  const titre = essais.length ? debut(propres[0]) || essais[0] : episodes[0] || "Vidéo en cours";
+  return { cle: p.id + ":" + (essais.length || episodes.length ? simple(titre) : ""), titre };
+}
+function numeroEpisode(textes) {
+  const x = textes.join(" | ");
+  const m = x.match(/(?:saison|season|\bs)\s*\.?\s*(\d{1,3})[^\d|]{0,14}?(?:[ée]pisode|[ée]p|[ée])\.?\s*(\d{1,4})/i);
+  if (m) return "S" + +m[1] + " É" + +m[2];
+  const e = x.match(/(?:^|[^\p{L}])(?:[ée]pisode|[ée]p\.?|[ée])\s*(\d{1,4})/iu) || x.match(/\((\d{1,3})\/\d{1,3}\)/); // « (3/8) » chez ARTE
+  return e ? "Épisode " + +e[1] : "";
+}
+const memeUrl = (a, b) => a.split(/[?#]/)[0] === b.split(/[?#]/)[0] && (!/[?&](v|id)=/.test(a + b) || a === b);
+
+async function noter(p, url, textes, vignette, lecture, quand) {
+  let r = reprises.find(x => x.id === p.id && memeUrl(x.url, url));
+  if (!r) {
+    const t = await reconnaitre(p, textes);
+    if (!t) return false;
+    if (t.cle === p.id + ":") t.cle += url.split(/[?#]/)[0]; // aucun titre : l'adresse sert de repère
+    if (!lecture && estRetire(reperes(p, t.cle, t.titre, url))) return true; // visite sans relancer
+    r = reprises.find(x => x.cle === t.cle);
+    if (r) { if (lecture || !r.dur || r.quand < quand - 6e5) Object.assign(r, { url, episode: "", pos: 0, dur: 0, fini: false }); }
+    else reprises.push(r = { ...t, id: p.id, url, episode: "", pos: 0, dur: 0, fini: false, quand });
+  }
+  else if (!r.offre) { // pas reconnue la première fois : la page en dit peut-être plus
+    const t = await reconnaitre(p, textes);
+    if (!t) return false;
+    if (t.cle !== p.id + ":" && (t.offre || lecture || !r.dur)) {
+      reprises = reprises.filter(x => x === r || x.cle !== t.cle);
+      Object.assign(r, t);
+    }
+  }
+  if (vignette) r.vignette = vignette;
+  if (!lecture) {
+    const e = memeUrl(r.url, url) && numeroEpisode(textes), num = x => x.match(/\d+$/)?.[0];
+    if (e && !(r.episode && num(e) === num(r.episode))) r.episode = e; // « S1 É3 » reste plutôt que « Épisode 3 »
+    return true;
+  }
+  const episode = numeroEpisode(textes) || r.episode;
+  Object.assign(r, { url, episode, pos: lecture.pos, dur: lecture.dur, quand, fini: lecture.pos / lecture.dur > .95 });
+  const relance = reperes(p, r.cle, r.titre, url);
+  retires = retires.filter(x => !x.some(c => relance.includes(c)));
+  if (r.fini && !r.serie && !episode) { // film terminé
+    reprises = reprises.filter(x => x !== r);
+    retires.push(relance);
+  }
+  return true;
+}
+async function noterTout(notes) {
+  let dernier = 0;
+  for (const n of notes.sort((a, b) => a.quand - b.quand)) {
+    const p = trouver(n.id);
+    if (p) {
+      if (n.elements) {
+        for (const [i, e] of n.elements.entries()) if (!await noter(p, e.url, e.titres, e.image, null, n.quand - (i + 1) * 1000)) return;
+      } else if (!await noter(p, n.url, n.titres, n.image, n, n.quand)) return; // hors ligne : relevés gardés
+    }
+    dernier = n.quand;
+    reprises = reprises.sort((a, b) => b.quand - a.quand).slice(0, 40);
+    ecrire("reprises", reprises);
+    ecrire("retires", retires = retires.slice(-200));
+    dessinerReprises();
+  }
+  if (dernier) hote.postMessage({ cmd: "noted", until: dernier });
+}
+/* Au démarrage, nouvel essai pour les titres pas encore trouvés dans le catalogue */
+async function retrouver() {
+  for (const r of reprises.filter(r => !r.offre)) {
+    const p = trouver(r.id), t = p && await reconnaitre(p, [r.titre]);
+    if (!t?.offre) continue;
+    reprises = reprises.filter(x => x === r || x.cle !== t.cle);
+    Object.assign(r, t);
+    ecrire("reprises", reprises);
+    dessinerReprises();
+  }
+}
+function dessinerReprises() {
+  const vues = reprises.filter(r => trouver(r.id));
+  $("reprendre-vide").hidden = vues.length > 0;
+  $("reprendre").hidden = !vues.length;
+  $("reprendre").replaceChildren(...vues.map(r => {
+    const p = trouver(r.id);
+    const retirer = () => {
+      reprises = reprises.filter(x => x !== r);
+      retires.push(reperes(p, r.cle, r.titre, r.url));
+      ecrire("reprises", reprises);
+      ecrire("retires", retires);
+      dessinerReprises();
+      toast(r.titre + " retiré de « Reprendre »");
+    };
+    const infos = [r.fini ? "Épisode suivant" : "", p.name].filter(Boolean).join(" · ");
+    const b = el("button", { className: "carte", onclick: () => ouvrir(p, r.fini && r.offre || r.url), onkeydown: e => { if (e.key === "Delete") retirer(); } },
+      el("em", { textContent: p.logo }), // visible seulement sans image
+      r.fond || r.vignette ? el("img", { src: r.fond ? image(r.fond, "s640") : r.vignette, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onerror: e => e.target.remove() }) : null,
+      el("span", {}, r.titre, el("small", { textContent: infos })),
+      r.episode && !r.fini ? el("strong", { textContent: r.episode.replace("Épisode ", "É"), title: r.episode }) : null);
+    b.style.background = p.bg; b.style.color = p.fg; b.querySelector("span").style.color = "#fff";
+    if (r.dur && !r.fini) { const i = el("i"); i.style.width = Math.max(3, r.pos / r.dur * 100) + "%"; b.append(i); }
+    const x = el("button", { className: "retirer", textContent: "×", title: "Retirer de « Reprendre »", tabIndex: -1, onclick: retirer });
+    x.setAttribute("aria-label", "Retirer " + r.titre);
+    return el("div", { className: "reprise" }, b, x);
+  }));
+}
 
 /* Flèches de défilement sur chaque ligne de l'accueil */
 for (const ligne of document.querySelectorAll("#accueil .rangee")) {
@@ -220,6 +355,7 @@ for (const ligne of document.querySelectorAll("#accueil .rangee")) {
 
 /* ---------- Applications et favoris ---------- */
 function dessinerApplis() {
+  favoris.sort((a, b) => rang(a) - rang(b)); // l'accueil suit le même ordre
   $("favoris").replaceChildren(
     ...favoris.map(trouver).filter(Boolean).map(p => logo(p, () => ouvrir(p))),
     el("button", { className: "logo plus", textContent: "+ Ajouter", onclick: () => montrer("applis") }));
@@ -254,9 +390,40 @@ function dessinerApplis() {
       } }) : null,
       etoile));
     bloc.dataset.id = p.id;
+    bloc.draggable = true;
     return bloc;
   }));
 }
+/* Glisser-déposer pour changer l'ordre */
+let glisse = null;
+$("toutes").addEventListener("dragstart", e => {
+  glisse = e.target.closest?.(".appli");
+  if (!glisse) return;
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", glisse.dataset.id);
+  setTimeout(() => glisse?.classList.add("glisse")); // après la capture de l'image qui suit la souris
+});
+$("toutes").addEventListener("dragover", e => {
+  if (!glisse) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  const cible = e.target.closest(".appli");
+  if (!cible || cible === glisse) return;
+  const avance = glisse.compareDocumentPosition(cible) & Node.DOCUMENT_POSITION_FOLLOWING;
+  if (avance) cible.after(glisse); else cible.before(glisse);
+});
+$("toutes").addEventListener("drop", e => {
+  if (!glisse) return;
+  e.preventDefault();
+  ordre = [...$("toutes").children].map(b => b.dataset.id);
+  ecrire("ordre", ordre);
+});
+$("toutes").addEventListener("dragend", () => {
+  glisse = null;
+  dessinerApplis(); // déposé ailleurs ou annulé : on revient à l'ordre enregistré
+  ecrire("favoris", favoris);
+});
+
 const dessinerReglages = () => {
   $("pub").setAttribute("aria-checked", pub);
   $("refus").setAttribute("aria-checked", refus);
@@ -292,30 +459,52 @@ function affiche(t, infos, lieux, liste) {
 }
 
 /* ---------- Cinéma ---------- */
-let cinemaCharge = 0;
+let cinemaCharge = 0, filmsCine = [];
+let salleChoisie = lire("salle", ""); // identifiant du cinéma choisi, "" = tous
+const jourMoins = n => new Date(Date.now() - n * 864e5).toLocaleDateString("sv-SE"); // AAAA-MM-JJ
+
 async function chargerCinema() {
   if (Date.now() - cinemaCharge < 3600e3) return; // programmation gardée une heure
   cinemaCharge = Date.now();
-  if (!$("cine-recents").children.length) $("cine-etat").textContent = "Chargement…";
-  const jour = ms => new Date(Date.now() - ms).toLocaleDateString("sv-SE"); // AAAA-MM-JJ
-  const aujourdhui = jour(0), limite = jour(120 * 864e5);
+  if (!filmsCine.length) $("cine-etat").textContent = "Chargement…";
   const enSalle = { objectTypes: ["MOVIE"], monetizationTypes: ["CINEMA"] };
-  const recents = { ...enSalle, releaseYear: { min: +limite.slice(0, 4) } };
-  const lots = await Promise.all([chercherTitres(recents, 100), chercherTitres(recents, 100, 100), chercherTitres(enSalle, 100)]);
+  const lots = await Promise.all([0, 100, 200, 300, 400, 500].map(debut => chercherTitres(enSalle, 100, debut)));
   if (lots.some(l => !l)) {
     cinemaCharge = 0; // on réessaiera à la prochaine ouverture
-    if (!$("cine-recents").children.length) $("cine-etat").textContent = "Le programme des cinémas ne répond pas. Réessaie dans un instant.";
+    if (!filmsCine.length) $("cine-etat").textContent = "Le programme des cinémas ne répond pas. Réessaie dans un instant.";
     return;
   }
-  // Un même film peut être dans plusieurs lots ; ceux qui ne sont pas encore sortis sont écartés.
-  const films = [...new Map(lots.flat().map(t => [t.id, t])).values()].filter(t => t.seances.size && t.date && t.date <= aujourdhui);
+  // Les films pas encore sortis sont écartés.
+  const aujourdhui = jourMoins(0);
+  filmsCine = [...new Map(lots.flat().map(t => [t.id, t])).values()].filter(t => t.seances.size && t.date && t.date <= aujourdhui);
+  dessinerCinema();
+}
+
+function dessinerCinema() {
+  const passe = (t, id) => [...t.seances.keys()].some(s => s.id === id);
+  const salles = Object.values(CINEMAS).map(s => ({ ...s, nb: filmsCine.filter(t => passe(t, s.id)).length })).filter(s => s.nb);
+  const choix = salles.find(s => s.id === salleChoisie); // un cinéma sans film revient à « tous »
+  const bouton = (id, nom, nb) => {
+    const actif = id === (choix ? choix.id : "");
+    const e = el("button", { className: actif ? "actif" : "", textContent: nom + " (" + nb + ")", onclick: () => {
+      salleChoisie = id;
+      ecrire("salle", id);
+      dessinerCinema();
+      $("cine-salles").querySelector(".actif").focus({ focusVisible: false });
+    } });
+    e.setAttribute("aria-pressed", actif);
+    return e;
+  };
+  $("cine-salles").replaceChildren(bouton("", "Tous les cinémas", filmsCine.length), ...salles.map(s => bouton(s.id, s.name, s.nb)));
+
+  const limite = jourMoins(120), films = choix ? filmsCine.filter(t => passe(t, choix.id)) : filmsCine;
   const carteCine = t => affiche(t, [t.duree ? Math.floor(t.duree / 60) + " h " + String(t.duree % 60).padStart(2, "0") : "", t.date < limite ? t.annee : ""],
     [...t.seances.keys()].map(s => s.name));
   const nouveaux = films.filter(t => t.date >= limite), anciens = films.filter(t => t.date < limite);
   $("cine-recents").replaceChildren(...nouveaux.map(carteCine));
   $("cine-reprises").replaceChildren(...anciens.map(carteCine));
   $("t-reprises").hidden = !anciens.length;
-  $("cine-etat").textContent = nouveaux.length ? "Films programmés chez UGC, Pathé, CGR, mk2 et au Grand Rex." : "Aucun film trouvé pour le moment.";
+  $("cine-etat").textContent = nouveaux.length ? "" : "Aucune sortie récente " + (choix ? "chez " + choix.name : "trouvée") + " pour le moment.";
 }
 
 /* ---------- Recherche ---------- */
@@ -377,7 +566,7 @@ document.addEventListener("keydown", e => {
   if (actif.tagName === "INPUT" && dir[0]) return; // déplacer le curseur dans le texte
   e.preventDefault();
   const zone = $("fiche").open ? $("fiche") : document;
-  const cibles = [...zone.querySelectorAll("button:not(.fleche), input")].filter(x => x !== actif && x.offsetParent !== null);
+  const cibles = [...zone.querySelectorAll("button:not(.fleche, .retirer), input")].filter(x => x !== actif && x.offsetParent !== null);
   if (actif === document.body) return cibles[0]?.focus();
   const a = actif.getBoundingClientRect();
   let mieux = null, score = Infinity;
@@ -399,5 +588,7 @@ const heure = () => { $("heure").textContent = new Date().toLocaleTimeString("fr
 setInterval(heure, 5000);
 heure();
 dessinerApplis();
+dessinerReprises();
+file = file.then(retrouver).catch(() => {});
 montrer("accueil");
 hote.postMessage({ cmd: "ready" });

@@ -78,6 +78,8 @@ namespace MaTele
         string backFrom;      // page affichée lors du dernier retour
         DateTime backAt;
         string siteName = "";
+        string trackId, trackUrl; // plateforme suivie pour le bandeau « Reprendre »
+        readonly List<Dictionary<string, object>> notes = new List<Dictionary<string, object>>();
 
         bool userFull, videoFull, isFull;
         Rectangle savedBounds;
@@ -91,6 +93,7 @@ namespace MaTele
         public MainForm(string dataDir)
         {
             this.dataDir = dataDir;
+            LoadNotes();
             Text = "Ma Télé";
             BackColor = Dark;
             Font = new Font("Segoe UI", 10f);
@@ -223,7 +226,8 @@ namespace MaTele
         /// <summary>Active ou coupe le bloqueur. Renvoie false s'il est demandé mais indisponible.</summary>
         async Task<bool> SetBlocker(bool on)
         {
-            await blockerReady;
+            // Sans réponse du bloqueur, le site s'ouvre quand même.
+            if (await Task.WhenAny(blockerReady, Task.Delay(8000)) != blockerReady) return !on;
             if (blocker == null) return !on;
             try
             {
@@ -265,6 +269,12 @@ namespace MaTele
                 case "ready":
                     PostHome("{\"type\":\"version\",\"version\":" + json.Serialize(Infos.Version) + "}");
                     if (MiseAJour.ReadyVersion != null) PostUpdate();
+                    PostNotes();
+                    break;
+                case "noted":
+                    double until = Num(m, "until");
+                    notes.RemoveAll(n => Num(n, "quand") <= until);
+                    SaveNotes();
                     break;
                 case "restart":
                     RestartAfterUpdate = true;
@@ -309,6 +319,117 @@ namespace MaTele
             home.CoreWebView2.PostWebMessageAsJson(message);
         }
 
+        // ---------- Reprendre ----------
+
+        // Les relevés sont gardés dans un fichier tant que l'accueil, en veille pendant
+        // la lecture, ne les a pas enregistrés.
+        string NotesFile { get { return Path.Combine(dataDir, "lectures.json"); } }
+
+        void LoadNotes()
+        {
+            try
+            {
+                if (File.Exists(NotesFile))
+                    notes.AddRange(json.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(NotesFile)));
+            }
+            catch (Exception) { notes.Clear(); } // fichier abîmé : on repart de zéro
+        }
+
+        void SaveNotes()
+        {
+            try { File.WriteAllText(NotesFile, json.Serialize(notes)); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        void PostNotes()
+        {
+            if (notes.Count > 0) PostHome("{\"type\":\"notes\",\"notes\":" + json.Serialize(notes) + "}");
+        }
+
+        static double Num(Dictionary<string, object> m, string key)
+        {
+            object v;
+            if (!m.TryGetValue(key, out v) || !(v is int || v is long || v is decimal || v is double)) return 0;
+            return Convert.ToDouble(v);
+        }
+
+        static List<string> Texts(Dictionary<string, object> m)
+        {
+            var list = new List<string>();
+            object v;
+            if (m.TryGetValue("titres", out v) && v is object[])
+                foreach (object x in (object[])v)
+                    if (x is string && list.Count < 16) list.Add((string)x);
+            return list;
+        }
+
+        static string Picture(Dictionary<string, object> m)
+        {
+            string u = Str(m, "image");
+            return u != null && u.Length < 1500 && u.StartsWith("https://") && IsWeb(u) ? u : null;
+        }
+
+        /// <summary>Même site, sous-domaines compris (play.exemple.com et www.exemple.com).</summary>
+        static bool SameSite(string a, string b)
+        {
+            if (!IsWeb(a) || !IsWeb(b)) return false;
+            Func<string, string> site = u =>
+            {
+                string[] p = new Uri(u).Host.Split('.');
+                return p.Length < 2 ? p[0] : p[p.Length - 2] + "." + p[p.Length - 1];
+            };
+            return string.Equals(site(a), site(b), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Relevé envoyé par suivi.js. La page n'est pas de confiance : tout est revérifié.</summary>
+        void OnPlayerMessage(string source, string raw)
+        {
+            if (trackId == null || raw.Length > 60000 || !SameSite(source, trackUrl)) return;
+            Dictionary<string, object> m;
+            try { m = json.DeserializeObject(raw) as Dictionary<string, object>; }
+            catch (ArgumentException) { return; }
+            if (m == null) return;
+
+            var note = new Dictionary<string, object>();
+            note["id"] = trackId;
+            note["quand"] = Math.Floor((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds);
+            string kind = Str(m, "matele");
+            object items;
+            if (kind == "lecture")
+            {
+                double pos = Num(m, "pos"), dur = Num(m, "dur");
+                if (dur <= 0 || pos < 0 || pos > dur + 5) return;
+                note["url"] = source;
+                note["titres"] = Texts(m);
+                note["image"] = Picture(m);
+                note["pos"] = pos;
+                note["dur"] = dur;
+                notes.RemoveAll(n => Str(n, "id") == trackId && Str(n, "url") == source);
+            }
+            else if (kind == "ligne" && m.TryGetValue("elements", out items) && items is object[])
+            {
+                var list = new List<object>();
+                foreach (object x in (object[])items)
+                {
+                    var i = x as Dictionary<string, object>;
+                    if (i == null || list.Count >= 20 || !SameSite(Str(i, "url"), trackUrl)) continue;
+                    var clean = new Dictionary<string, object>();
+                    clean["url"] = Str(i, "url");
+                    clean["titres"] = Texts(i);
+                    clean["image"] = Picture(i);
+                    list.Add(clean);
+                }
+                if (list.Count == 0) return;
+                note["elements"] = list;
+                notes.RemoveAll(n => Str(n, "id") == trackId && n.ContainsKey("elements"));
+            }
+            else return;
+            notes.Add(note);
+            if (notes.Count > 60) notes.RemoveAt(0);
+            SaveNotes();
+        }
+
         // ---------- Plateformes ----------
 
         static bool IsWeb(string url)
@@ -324,6 +445,8 @@ namespace MaTele
             if (!IsWeb(target)) target = null;
 
             siteName = Str(m, "name") ?? "";
+            trackId = Flag(m, "track") ? Str(m, "id") : null;
+            trackUrl = url;
             login = null;
             string start = target ?? url;
             object raw;
@@ -355,6 +478,7 @@ namespace MaTele
 
             CoreWebView2 core = p.CoreWebView2;
             core.NewWindowRequested += OnNewWindow;
+            EnsureOpened(p, start);
             core.ContainsFullScreenElementChanged += delegate
             {
                 videoFull = core.ContainsFullScreenElement;
@@ -380,6 +504,13 @@ namespace MaTele
                     File.ReadAllText(Path.Combine(Application.StartupPath, "ui", "cookies.js")));
                 if (player != p) return;
             }
+            if (trackId != null)
+            {
+                core.WebMessageReceived += (s, e) => { if (player == p) OnPlayerMessage(core.Source, e.WebMessageAsJson); };
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    File.ReadAllText(Path.Combine(Application.StartupPath, "ui", "suivi.js")));
+                if (player != p) return;
+            }
             core.Navigate(start);
             p.Focus();
             if (login != null) loginTimer.Start();
@@ -387,6 +518,20 @@ namespace MaTele
             // L'accueil est mis en veille pendant la lecture pour libérer la mémoire.
             try { await home.CoreWebView2.TrySuspendAsync(); }
             catch (Exception) { } // simple optimisation : sans effet si refusée
+        }
+
+        /// <summary>Relance l'ouverture si la page est restée blanche sans rien charger.</summary>
+        async void EnsureOpened(WebView2 p, string start)
+        {
+            bool loading = false;
+            p.CoreWebView2.NavigationStarting += delegate { loading = true; };
+            p.CoreWebView2.NavigationCompleted += delegate { loading = false; };
+            for (int i = 0; i < 4; i++)
+            {
+                await Task.Delay(i == 0 ? 3000 : 5000);
+                if (player != p || !Ready(p) || p.CoreWebView2.Source != "about:blank") return;
+                if (!loading) p.CoreWebView2.Navigate(start);
+            }
         }
 
         void ShowSite(string source)
@@ -426,6 +571,7 @@ namespace MaTele
             old.Dispose(); // ferme la page : aucune plateforme ne tourne en arrière-plan
             ApplyFull();
             home.Focus();
+            PostNotes();
         }
 
         // ---------- Connexion ----------

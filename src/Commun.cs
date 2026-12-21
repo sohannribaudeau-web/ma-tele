@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.Versioning;
 
 [assembly: AssemblyProduct("Ma Télé")]
+[assembly: AssemblyDescription("Toutes tes plateformes de streaming dans une application Windows légère.")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace MaTele

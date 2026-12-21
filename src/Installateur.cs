@@ -121,6 +121,7 @@ namespace MaTele
             {
                 k.SetValue("DisplayName", "Ma Télé");
                 k.SetValue("DisplayVersion", Infos.Version);
+                if (Infos.Editeur != "") k.SetValue("Publisher", Infos.Editeur);
                 k.SetValue("DisplayIcon", exe);
                 k.SetValue("InstallLocation", Commun.InstallDir);
                 k.SetValue("UninstallString", "\"" + exe + "\" --desinstaller");

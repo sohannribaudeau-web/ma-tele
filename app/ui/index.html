@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://images.justwatch.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https:">
 <title>Ma Télé</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -29,7 +29,9 @@
         <button id="hero-voir" class="bouton" hidden>Regarder</button>
       </div>
     </div>
-    <div id="une" class="rangee"></div>
+    <h2 class="sur-image">Reprendre</h2>
+    <p id="reprendre-vide" class="aide">Tes séries en cours apparaîtront ici dès que tu en regardes une, ou que tu ouvres une plateforme où tu en as déjà commencé.</p>
+    <div id="reprendre" class="rangee"></div>
     <div id="favoris" class="rangee applis"></div>
     <h2 id="t-series" hidden>Séries populaires sur mes plateformes</h2>
     <div id="series" class="rangee"></div>
@@ -51,6 +53,7 @@
 
   <section id="cinema" class="vue" hidden>
     <h2>À l'affiche au cinéma</h2>
+    <div id="cine-salles" class="filtres"></div>
     <p id="cine-etat" class="aide" role="status"></p>
     <div id="cine-recents" class="grille"></div>
     <h2 id="t-reprises" hidden>Reprises et séances spéciales</h2>
@@ -59,7 +62,7 @@
 
   <section id="applis" class="vue" hidden>
     <h2>Mes applications</h2>
-    <p class="aide">Coche ✓ les plateformes où tu as un compte pour filtrer la recherche. L'étoile ★ ajoute une plateforme à l'accueil.</p>
+    <p class="aide">Coche ✓ les plateformes où tu as un compte pour filtrer la recherche. L'étoile ★ ajoute une plateforme à l'accueil. Fais glisser une plateforme pour changer l'ordre, ici et sur l'accueil.</p>
     <div id="toutes" class="grille-applis"></div>
     <h2>Publicités</h2>
     <button id="pub" class="interrupteur" role="switch" aria-checked="true"><i></i><span>Bloquer les pubs avec uBlock Origin</span></button>

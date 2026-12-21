@@ -49,6 +49,22 @@ h2 { font-size: 19px; font-weight: 600; margin: 26px 0 10px; }
 .carte span { position: absolute; inset: auto 0 0; padding: 26px 12px 9px; font-weight: 600; background: linear-gradient(transparent, #000d); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .carte:hover, .carte:focus-visible, .logo:hover, .logo:focus-visible { transform: scale(1.04); }
 
+/* Reprendre */
+#accueil .sur-image { position: relative; z-index: 1; margin-top: 0; }
+#reprendre-vide { position: relative; z-index: 1; padding: 4px var(--bord) 18px; }
+.reprise { flex: 0 0 clamp(180px, 17.2vw, 330px); position: relative; }
+.reprise .carte { display: block; width: 100%; }
+.reprise .carte span { padding-bottom: 14px; }
+.reprise .carte small { display: block; font-weight: 400; color: #d5d9e1; overflow: hidden; text-overflow: ellipsis; }
+.reprise .carte em { position: absolute; inset: 0 0 30%; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 24px; }
+.reprise .carte img { position: relative; }
+.reprise .carte strong { position: absolute; right: 10px; bottom: 13px; padding: 2px 8px; border-radius: 6px; background: #000b; color: #fff; font-size: 14px; }
+.reprise .carte small { padding-right: 72px; }
+.reprise .carte i { position: absolute; left: 0; bottom: 0; height: 5px; background: #e5383b; }
+.retirer { position: absolute; z-index: 1; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0; border-radius: 50%; background: #0f1115d9; font-size: 18px; line-height: 1; opacity: 0; }
+.reprise:hover .retirer, .retirer:focus-visible { opacity: 1; }
+.retirer:hover { background: #fff; color: #111; }
+
 .logo { flex: 0 0 clamp(120px, 10.6vw, 200px); aspect-ratio: 16/8.4; border-radius: 10px; font-weight: 700; font-size: clamp(15px, 1.5vw, 25px); display: grid; place-items: center; transition: transform .15s; white-space: nowrap; overflow: hidden; padding: 0 8px; box-shadow: inset 0 0 0 1px #ffffff1f; }
 .logo.impact { font-family: Impact, sans-serif; font-weight: 400; font-size: clamp(20px, 2.1vw, 36px); letter-spacing: .02em; }
 .logo.serif { font-family: Georgia, serif; font-style: italic; }
@@ -59,7 +75,7 @@ h2 { font-size: 19px; font-weight: 600; margin: 26px 0 10px; }
 /* Recherche */
 #q { width: 100%; font-size: 24px; padding: 15px 22px; border-radius: 14px; background: var(--carte); user-select: text; }
 #q::placeholder { color: var(--doux); }
-.filtres { display: flex; gap: 8px; margin: 14px 0; }
+.filtres { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .filtres button { padding: 7px 16px; border-radius: 99px; background: var(--carte); }
 .filtres .actif { background: #fff; color: #111; }
 #etat { color: var(--doux); }
@@ -77,6 +93,7 @@ h2 { font-size: 19px; font-weight: 600; margin: 26px 0 10px; }
 .grille-applis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px; margin-top: 16px; }
 .appli .logo { width: 100%; font-size: 22px; }
 .appli .logo.impact { font-size: 32px; }
+.appli.glisse { opacity: .3; }
 .tuile { position: relative; display: block; }
 .coche { position: absolute; top: 7px; right: 7px; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: #0f1115d9; border: 2px solid #fff; color: transparent; font-weight: 900; font-size: 15px; line-height: 1; }
 .coche:hover { color: #ffffffa0; }
