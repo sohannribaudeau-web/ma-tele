@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://images.justwatch.com">
+<title>Ma Télé</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <nav aria-label="Navigation">
+    <button data-vue="accueil"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Accueil</span></button>
+    <button data-vue="recherche"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><span>Recherche</span></button>
+    <button data-vue="cinema"><svg viewBox="0 0 24 24"><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v2M14 11v2M14 15v2"/></svg><span>Cinéma</span></button>
+    <button data-vue="applis"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span>Applications</span></button>
+    <button id="plein"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Plein écran</span></button>
+  </nav>
+  <time id="heure"></time>
+</header>
+
+<main>
+  <section id="accueil" class="vue">
+    <div id="hero">
+      <img id="hero-img" alt="">
+      <div class="hero-texte">
+        <p id="hero-ou"></p>
+        <h1 id="hero-titre">Ma Télé</h1>
+        <p id="hero-desc"></p>
+        <button id="hero-voir" class="bouton" hidden>Regarder</button>
+      </div>
+    </div>
+    <div id="une" class="rangee"></div>
+    <div id="favoris" class="rangee applis"></div>
+    <h2 id="t-series" hidden>Séries populaires sur mes plateformes</h2>
+    <div id="series" class="rangee"></div>
+    <h2 id="t-films" hidden>Films populaires sur mes plateformes</h2>
+    <div id="films" class="rangee"></div>
+  </section>
+
+  <section id="recherche" class="vue" hidden>
+    <input id="q" type="search" placeholder="Film, série, animé…" aria-label="Rechercher" autocomplete="off" spellcheck="false">
+    <div class="filtres" id="filtres">
+      <button data-f="comptes">Où j'ai un compte</button>
+      <button data-f="favoris">Mes favoris</button>
+      <button data-f="toutes">Toutes les plateformes</button>
+    </div>
+    <div id="direct" hidden><h2>Chercher directement sur</h2><div id="direct-liste" class="rangee applis"></div></div>
+    <p id="etat" role="status"></p>
+    <div id="resultats" class="grille"></div>
+  </section>
+
+  <section id="cinema" class="vue" hidden>
+    <h2>À l'affiche au cinéma</h2>
+    <p id="cine-etat" class="aide" role="status"></p>
+    <div id="cine-recents" class="grille"></div>
+    <h2 id="t-reprises" hidden>Reprises et séances spéciales</h2>
+    <div id="cine-reprises" class="grille"></div>
+  </section>
+
+  <section id="applis" class="vue" hidden>
+    <h2>Mes applications</h2>
+    <p class="aide">Coche ✓ les plateformes où tu as un compte pour filtrer la recherche. L'étoile ★ ajoute une plateforme à l'accueil.</p>
+    <div id="toutes" class="grille-applis"></div>
+    <h2>Publicités</h2>
+    <button id="pub" class="interrupteur" role="switch" aria-checked="true"><i></i><span>Bloquer les pubs avec uBlock Origin</span></button>
+    <p class="aide">Si un site gratuit refuse de lire ses vidéos, coupe le bloqueur puis rouvre le site.</p>
+    <h2>Cookies</h2>
+    <button id="refus" class="interrupteur" role="switch" aria-checked="true"><i></i><span>Refuser tous les cookies</span></button>
+    <p class="aide">Refuse automatiquement les bandeaux des plateformes. Les cookies indispensables, comme ceux de ta connexion, sont gardés.</p>
+    <h2>Ajouter un autre site</h2>
+    <form id="ajout">
+      <input name="nom" placeholder="Nom" aria-label="Nom du site" maxlength="20" required>
+      <input name="url" placeholder="Adresse, ex. www.monsite.fr" aria-label="Adresse du site" required>
+      <button class="bouton">Ajouter</button>
+      <span id="ajout-erreur" role="alert"></span>
+    </form>
+    <p class="aide bas"><span id="version">Ma Télé</span> <button id="maj" class="bouton" hidden>Redémarrer pour mettre à jour</button></p>
+  </section>
+</main>
+
+<dialog id="fiche"></dialog>
+<div id="toast" role="status"></div>
+<script src="plateformes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+# uBlock Origin est livré tel quel : ne jamais modifier ses fins de ligne
+app/bloqueur/** -text
+*.dll binary
+*.ico binary

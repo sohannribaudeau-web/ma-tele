@@ -1,0 +1,32 @@
+# Dès que version.txt change sur la branche main, GitHub compile l'installateur
+# et publie la nouvelle version. Les applications installées la récupèrent toutes seules.
+name: Publier
+on:
+  push:
+    branches: [main]
+    paths: [version.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: publier
+
+jobs:
+  publier:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compiler l'installateur
+        shell: powershell
+        run: .\compiler.ps1 -Installateur
+      - name: Publier la version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = 'v' + (Get-Content version.txt -TotalCount 1).Trim()
+          $existantes = gh release list --limit 100 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { exit 1 }
+          if ($existantes -contains $v) { throw "La version $v existe déjà : augmente version.txt." }
+          gh release create $v dist/ma_tele_installer.exe --target $env:GITHUB_SHA --title "Ma Télé $v" --generate-notes
